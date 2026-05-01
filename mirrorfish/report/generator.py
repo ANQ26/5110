@@ -299,15 +299,26 @@ class ReportGenerator:
         agents: List
     ) -> ReportSection:
         """分析舆论"""
-        clusters = self.opinion_analyzer.cluster_opinions(messages)
+        clusters = self.opinion_analyzer.cluster_opinions(agents, messages)
         
         distribution = self.opinion_analyzer.analyze_opinion_distribution(messages)
         
+        def get_cluster_category(cluster: OpinionCluster) -> str:
+            sentiment = cluster.dominant_sentiment.lower()
+            if sentiment in ["positive", "very_positive"]:
+                return "supporter"
+            elif sentiment in ["negative", "very_negative"]:
+                return "opponent"
+            elif "怀疑" in cluster.name or "质疑" in cluster.name:
+                return "skeptic"
+            else:
+                return "neutral"
+        
         cluster_counts = {
-            "supporters": len([c for c in clusters if c.cluster_type == "supporter"]),
-            "opponents": len([c for c in clusters if c.cluster_type == "opponent"]),
-            "neutrals": len([c for c in clusters if c.cluster_type == "neutral"]),
-            "skeptics": len([c for c in clusters if c.cluster_type == "skeptic"])
+            "supporters": len([c for c in clusters if get_cluster_category(c) == "supporter"]),
+            "opponents": len([c for c in clusters if get_cluster_category(c) == "opponent"]),
+            "neutrals": len([c for c in clusters if get_cluster_category(c) == "neutral"]),
+            "skeptics": len([c for c in clusters if get_cluster_category(c) == "skeptic"])
         }
         
         polarization = distribution.get("polarization_score", 0.0)
@@ -334,10 +345,14 @@ class ReportGenerator:
 """
         
         for cluster in clusters[:5]:
+            representative_text = cluster.center_opinion if cluster.center_opinion else ""
+            if not representative_text and cluster.representative_quotes:
+                representative_text = cluster.representative_quotes[0] if cluster.representative_quotes else ""
+            
             content += f"""
-**{cluster.cluster_name}**
+**{cluster.name}**
 - 规模：{cluster.size} 个智能体
-- 代表性观点：{cluster.representative_opinion[:100] if cluster.representative_opinion else "无"}
+- 代表性观点：{representative_text[:100] if representative_text else "无"}
 """
         
         recommendations = []

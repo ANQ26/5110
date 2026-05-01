@@ -5,6 +5,7 @@ MirrorFish - 群体智能预测系统
 
 import argparse
 import sys
+import random
 from pathlib import Path
 from datetime import datetime
 from typing import Optional, List
@@ -12,6 +13,8 @@ from typing import Optional, List
 from mirrorfish import (
     SocialSandbox, AgentGenerator, create_agent_generator,
     ReportGenerator, ReportFormatter, ExportFormat,
+    ConnectionStrength, SimulationState,
+    LLMConfig, ConfigManager,
     get_logger, save_to_json, load_from_json
 )
 
@@ -23,7 +26,12 @@ def run_simulation(
     seed_topics: Optional[List[str]] = None,
     atmosphere_type: str = "default",
     output_dir: str = "./output",
-    save_reports: bool = True
+    save_reports: bool = True,
+    checkpoint_dir: Optional[str] = None,
+    auto_save_interval: int = 10,
+    enable_progress_bar: bool = True,
+    use_mock_llm: bool = True,
+    resume_from: Optional[str] = None
 ):
     """
     运行完整的模拟流程
@@ -36,65 +44,104 @@ def run_simulation(
         atmosphere_type: 氛围类型 (default, political, tech, financial)
         output_dir: 输出目录
         save_reports: 是否保存报告
+        checkpoint_dir: 检查点保存目录
+        auto_save_interval: 自动保存间隔（步数）
+        enable_progress_bar: 是否启用进度条
+        use_mock_llm: 是否使用 Mock LLM（无需真实 API）
+        resume_from: 从指定检查点恢复
     """
     logger = get_logger()
     
-    logger.info("=" * 60)
-    logger.info("       MirrorFish 群体智能预测系统")
-    logger.info("=" * 60)
+    if use_mock_llm:
+        logger.info("=" * 60)
+        logger.info("       MirrorFish 群体智能预测系统 (Mock 模式)")
+        logger.info("=" * 60)
+        logger.info("提示: Mock 模式无需真实 LLM API，适合开发测试")
+    else:
+        logger.info("=" * 60)
+        logger.info("       MirrorFish 群体智能预测系统")
+        logger.info("=" * 60)
+    
     logger.info(f"")
     logger.info(f"配置参数:")
     logger.info(f"  - 智能体数量: {agent_count}")
     logger.info(f"  - 模拟步骤: {simulation_steps}")
     logger.info(f"  - 氛围类型: {atmosphere_type}")
     logger.info(f"  - 输出目录: {output_dir}")
+    logger.info(f"  - Mock 模式: {'是' if use_mock_llm else '否'}")
+    logger.info(f"  - 进度条: {'启用' if enable_progress_bar else '禁用'}")
+    if checkpoint_dir:
+        logger.info(f"  - 检查点目录: {checkpoint_dir}")
+        logger.info(f"  - 自动保存间隔: {auto_save_interval} 步")
+    if resume_from:
+        logger.info(f"  - 从检查点恢复: {resume_from}")
     logger.info(f"")
     
-    logger.info("步骤 1/5: 创建社交媒体沙盒...")
-    sandbox = SocialSandbox(
-        name="MirrorFish_Simulation",
-        max_agents=agent_count * 2,
-        max_messages=100000
-    )
-    logger.info(f"  沙盒创建完成: {sandbox.sandbox_id}")
+    sandbox = None
     
-    logger.info(f"步骤 2/5: 生成智能体群体 (氛围类型: {atmosphere_type})...")
-    generator = create_agent_generator(atmosphere_type)
-    agents = generator.generate_agents(count=agent_count, enforce_diversity=True)
+    if resume_from:
+        logger.info(f"从检查点恢复模拟: {resume_from}")
+        try:
+            sandbox_data = load_from_json(resume_from)
+            sandbox = SocialSandbox.from_dict(sandbox_data)
+            logger.info(f"  检查点加载成功")
+            logger.info(f"  当前步数: {sandbox.current_step}")
+            logger.info(f"  智能体数量: {len(sandbox.agents)}")
+        except Exception as e:
+            logger.error(f"无法加载检查点: {e}")
+            logger.info("将创建新的沙盒...")
+            sandbox = None
     
-    for agent in agents:
-        sandbox.add_agent(agent)
-    
-    logger.info(f"  成功添加 {len(agents)} 个智能体到沙盒")
-    
-    logger.info("步骤 3/5: 建立社交网络连接...")
-    agent_ids = list(sandbox.agents.keys())
-    import random
-    
-    for i, agent_id in enumerate(agent_ids):
-        num_connections = random.randint(3, min(15, len(agent_ids) - 1))
-        possible_connections = [aid for aid in agent_ids if aid != agent_id]
-        random.shuffle(possible_connections)
-        
-        for target_id in possible_connections[:num_connections]:
-            sandbox.connect_agents(
-                from_agent_id=agent_id,
-                to_agent_id=target_id,
-                strength=random.choice(['weak', 'medium', 'strong'])
-            )
-    
-    logger.info(f"  社交网络建立完成")
-    
-    if seed_content:
-        logger.info("步骤 4/5: 注入种子信息...")
-        sandbox.inject_seed_message(
-            content=seed_content,
-            topics=seed_topics or ["模拟话题"],
-            hashtags=[f"#{t.replace(' ', '')}" for t in seed_topics] if seed_topics else []
+    if sandbox is None:
+        logger.info("步骤 1/5: 创建社交媒体沙盒...")
+        sandbox = SocialSandbox(
+            name="MirrorFish_Simulation",
+            max_agents=agent_count * 2,
+            max_messages=100000,
+            checkpoint_dir=checkpoint_dir,
+            auto_save_interval=auto_save_interval,
+            enable_progress_bar=enable_progress_bar
         )
-        logger.info(f"  种子信息已注入: {seed_content[:50]}...")
+        logger.info(f"  沙盒创建完成: {sandbox.sandbox_id}")
+        
+        logger.info(f"步骤 2/5: 生成智能体群体 (氛围类型: {atmosphere_type})...")
+        generator = create_agent_generator(atmosphere_type)
+        agents = generator.generate_agents(count=agent_count, enforce_diversity=True)
+        
+        for agent in agents:
+            sandbox.add_agent(agent)
+        
+        logger.info(f"  成功添加 {len(agents)} 个智能体到沙盒")
+        
+        logger.info("步骤 3/5: 建立社交网络连接...")
+        agent_ids = list(sandbox.agents.keys())
+        
+        for i, agent_id in enumerate(agent_ids):
+            num_connections = random.randint(3, min(15, len(agent_ids) - 1))
+            possible_connections = [aid for aid in agent_ids if aid != agent_id]
+            random.shuffle(possible_connections)
+            
+            for target_id in possible_connections[:num_connections]:
+                sandbox.connect_agents(
+                    from_agent_id=agent_id,
+                    to_agent_id=target_id,
+                    strength=random.choice([ConnectionStrength.WEAK, ConnectionStrength.MEDIUM, ConnectionStrength.STRONG])
+                )
+        
+        logger.info(f"  社交网络建立完成")
+        
+        if seed_content:
+            logger.info("步骤 4/5: 注入种子信息...")
+            sandbox.inject_seed_message(
+                content=seed_content,
+                topics=seed_topics or ["模拟话题"],
+                hashtags=[f"#{t.replace(' ', '')}" for t in seed_topics] if seed_topics else []
+            )
+            logger.info(f"  种子信息已注入: {seed_content[:50]}...")
+        else:
+            logger.info("步骤 4/5: 未提供种子信息，跳过注入步骤")
     else:
-        logger.info("步骤 4/5: 未提供种子信息，跳过注入步骤")
+        logger.info("跳过沙盒创建步骤，从检查点恢复")
     
     logger.info(f"步骤 5/5: 运行模拟 ({simulation_steps} 步)...")
     
@@ -105,14 +152,28 @@ def run_simulation(
                    f"评论: {step_data.comments_made}, "
                    f"分享: {step_data.shares_made}")
     
-    simulation_results = sandbox.run_simulation(
-        steps=simulation_steps,
-        callback=step_callback
-    )
+    try:
+        simulation_results = sandbox.run_simulation(
+            steps=simulation_steps,
+            callback=step_callback,
+            auto_save=checkpoint_dir is not None
+        )
+    except KeyboardInterrupt:
+        logger.warning("\n用户中断，准备保存检查点...")
+        if checkpoint_dir and sandbox.current_step > 0:
+            sandbox._save_checkpoint()
+            logger.info(f"检查点已保存到: {checkpoint_dir}")
+        raise
     
-    logger.info(f"")
-    logger.info("模拟完成!")
-    logger.info(f"")
+    if sandbox.state == SimulationState.INTERRUPTED:
+        logger.info("")
+        logger.warning("模拟被中断，但状态已保存")
+        if checkpoint_dir:
+            logger.info(f"可以使用 --resume 选项从检查点继续运行")
+    else:
+        logger.info(f"")
+        logger.info("模拟完成!")
+        logger.info(f"")
     
     logger.info("生成分析报告...")
     report_generator = ReportGenerator()
@@ -206,9 +267,22 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 示例用法:
+  # 基础模拟（Mock 模式，无需 API）
   python main.py --agents 50 --steps 20
-  python main.py --agents 100 --steps 30 --atmosphere political
-  python main.py --seed "新政策草案将提高最低工资标准" --topics "政策" "经济" "民生"
+  
+  # 使用真实 LLM API
+  python main.py --agents 100 --steps 30 --no-mock
+  
+  # 启用检查点和自动保存
+  python main.py --agents 50 --steps 50 --checkpoint-dir ./checkpoints
+  
+  # 从检查点恢复
+  python main.py --resume ./checkpoints/checkpoint_20250629_123456.json
+  
+  # 政治氛围模拟
+  python main.py --atmosphere political --seed "新政策草案" --topics "政策"
+  
+  # 列出所有智能体原型
   python main.py --list-archetypes
         """
     )
@@ -268,6 +342,39 @@ def main():
         help="列出所有可用的智能体原型"
     )
     
+    parser.add_argument(
+        "--checkpoint-dir",
+        type=str,
+        default=None,
+        help="检查点保存目录 (启用后自动保存)"
+    )
+    
+    parser.add_argument(
+        "--auto-save-interval",
+        type=int,
+        default=10,
+        help="自动保存间隔（步数）(默认: 10)"
+    )
+    
+    parser.add_argument(
+        "--no-progress",
+        action="store_true",
+        help="禁用进度条"
+    )
+    
+    parser.add_argument(
+        "--no-mock",
+        action="store_true",
+        help="使用真实 LLM API（默认使用 Mock 模式，无需 API）"
+    )
+    
+    parser.add_argument(
+        "--resume",
+        type=str,
+        default=None,
+        help="从指定检查点文件恢复模拟"
+    )
+    
     args = parser.parse_args()
     
     if args.list_archetypes:
@@ -282,7 +389,12 @@ def main():
             seed_topics=args.topics,
             atmosphere_type=args.atmosphere,
             output_dir=args.output,
-            save_reports=not args.no_save
+            save_reports=not args.no_save,
+            checkpoint_dir=args.checkpoint_dir,
+            auto_save_interval=args.auto_save_interval,
+            enable_progress_bar=not args.no_progress,
+            use_mock_llm=not args.no_mock,
+            resume_from=args.resume
         )
     except KeyboardInterrupt:
         print("\n\n用户中断，退出...")

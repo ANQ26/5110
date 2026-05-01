@@ -28,7 +28,7 @@ from .analysis import (
     SentimentAnalyzer, SentimentTrend,
     OpinionAnalyzer, OpinionCluster, OpinionShift,
     PredictionEngine, ViralPredictor, ControversyPredictor,
-    TrendAnalyzer, TrendDetector, TrendForecast
+    TrendAnalyzer, TrendDetector, TrendForecast, TrendStrength
 )
 from .report import (
     ReportGenerator, PredictionReport, ReportSection, ReportPriority,
@@ -53,7 +53,7 @@ __all__ = [
     "SentimentAnalyzer", "SentimentTrend",
     "OpinionAnalyzer", "OpinionCluster", "OpinionShift",
     "PredictionEngine", "ViralPredictor", "ControversyPredictor",
-    "TrendAnalyzer", "TrendDetector", "TrendForecast",
+    "TrendAnalyzer", "TrendDetector", "TrendForecast", "TrendStrength",
     "ReportGenerator", "PredictionReport", "ReportSection", "ReportPriority",
     "ReportFormatter", "ExportFormat",
     "get_logger", "set_log_level", "save_to_json", "load_from_json", "generate_id"
