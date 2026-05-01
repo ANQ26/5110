@@ -1,0 +1,28 @@
+# MirrorFish - 群体智能预测系统
+# Python依赖包
+
+# 核心依赖
+python-dotenv>=1.0.0
+
+# LLM API 客户端
+openai>=1.0.0
+anthropic>=0.18.0
+
+# 数据处理
+numpy>=1.24.0
+
+# 可选：高级分析（如需更复杂的情绪分析或NLP）
+# jieba>=0.42.1          # 中文分词
+# pandas>=2.0.0           # 数据分析
+# scipy>=1.10.0           # 科学计算
+# scikit-learn>=1.2.0     # 机器学习
+
+# 可选：可视化
+# matplotlib>=3.7.0       # 绘图
+# plotly>=5.14.0          # 交互式图表
+
+# 开发和测试
+# pytest>=7.0.0
+# pytest-cov>=4.0.0
+# black>=23.0.0
+# isort>=5.12.0
